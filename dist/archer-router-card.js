@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.3';
+const CARD_VERSION = '1.0.4';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -354,10 +354,7 @@ const loadRegistry = (hass) => (REG_LOAD ??= (async () => {
   try {
     const got = ids.length ? await hass.callWS({ type: 'config/entity_registry/get_entries', entity_ids: ids }) : {};
     REG_IDS = new Map(Object.entries(got ?? {}).filter(([, r]) => r).map(([id, r]) => [id, r.unique_id]));
-  } catch (e) {
-    // Older Home Assistant without get_entries: the whole list, as before.
-    try { REG_IDS = new Map((await hass.callWS({ type: 'config/entity_registry/list' })).map((r) => [r.entity_id, r.unique_id])); } catch (e2) { REG_IDS = new Map(); }
-  }
+  } catch (e) { REG_IDS = new Map(); }
 })());
 /** The device and entities found last time, kept in this browser so the card draws them at once on the next load. */
 const mapCacheKey = (config) => `${PROFILE.tag}:map:${config.device_id ?? 'auto'}`;
@@ -381,9 +378,7 @@ class NetCard extends HTMLElement {
 
   setConfig(config) {
     this._config = { ...config };
-    // Older names of the sections still work: internet → overview, radio → wifi.
-    const legacy = { internet: 'overview', radio: 'wifi' };
-    this._section = this._section ?? legacy[config.section] ?? config.section ?? PROFILE.sections[0].id;
+    this._section = this._section ?? config.section ?? PROFILE.sections[0].id;
     this._built = false;
     this._map = undefined;
   }
@@ -440,7 +435,7 @@ class NetCard extends HTMLElement {
   getCardSize() { return 8; }
   getGridOptions() { return { columns: 'full', rows: 'auto', min_columns: 6 }; }
   connectedCallback() {
-    this._tick = setInterval(() => this._hass && this._render(), 30000);
+    this._tick = setInterval(() => this._hass && !document.hidden && this._render(), 30000);
     this._onSize ??= () => this._applySize();
     window.addEventListener('netcard-size', this._onSize);
     // A new card width lays the sections out again.
@@ -852,7 +847,7 @@ console.info(`%c ${PROFILE.cardName.toUpperCase()} %c v${CARD_VERSION} `, `color
     const groups = new Map();
     for (const el of root.querySelectorAll('*')) {
       if (el.style.fontSize && el.dataset.fit === undefined) continue;
-      if (!el.clientWidth || !isLabel(el)) continue;
+      if (!isLabel(el) || !el.clientWidth) continue; // the cached style check first: only labels are measured
       const key = kind(el);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(el);
