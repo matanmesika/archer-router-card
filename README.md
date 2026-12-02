@@ -11,7 +11,7 @@ Everything is found automatically: add the card and pick your router (or let it 
 
 | Overview | Wi-Fi |
 | :---: | :---: |
-| ![Overview tab](docs/router-overview.webp) | ![Wi-Fi tab](docs/router-wifi.webp) |
+| ![Overview tab](docs/router-overview.svg) | ![Wi-Fi tab](docs/router-wifi.svg) |
 
 ## Features
 
