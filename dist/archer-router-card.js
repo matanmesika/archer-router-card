@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.2';
+const CARD_VERSION = '1.0.3';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -29,11 +29,11 @@ const STYLE = `
   .head .pill.danger { color: var(--rp-danger); background: color-mix(in srgb, var(--rp-danger) 14%, transparent); }
   .head .pill[hidden] { display: none; }
   /* Fixed height: the card never changes size when you switch sections. */
-  .body { box-sizing: border-box; height: var(--netcard-height, 500px); padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .body { box-sizing: border-box; padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
   .hero { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 12px; }
   /* The photo keeps its proportions at any card width: a fixed-height frame, the picture contained inside it. */
-  .board { position: relative; width: 100%; max-width: 260px; height: 170px; justify-self: center; display: grid; place-items: center; border-radius: 18px; cursor: pointer; }
-  .board img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0,0,0,.35)); }
+  .board { position: relative; width: 100%; max-width: 260px; height: 170px; justify-self: center; display: grid; place-items: center; border-radius: 18px; }
+  .board img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .board img[hidden] { display: none; }
   .board ha-icon { color: var(--rp-accent); --mdc-icon-size: 72px; }
   .board ha-icon[hidden] { display: none; }
@@ -87,10 +87,8 @@ const STYLE = `
   :host .rows { gap: 6px; }
   :host .tile, :host .act { padding: 5px 9px; gap: 8px; }
   :host .tile ha-icon, :host .act ha-icon { --mdc-icon-size: 18px; }
-  :host .tile .k { font-size: 11px; }
-  :host .tile .v { font-size: 13.5px; }
-  :host .act b { font-size: 13px; }
-  :host .act small { font-size: 11px; }
+  
+  
   /* Switches in proportion to the smaller tiles. */
   :host .toggle { width: 34px; height: 20px; }
   :host .toggle::after { top: 3px; width: 14px; height: 14px; }
@@ -332,7 +330,6 @@ const bytesText = (b) => {
 /** Mbit/s → "850 kbit/s" / "6.6 Mbit/s". */
 const mbitText = (v) => (v === undefined ? '—' : v < 1 ? `${Math.round(v * 1000)} kbit/s` : `${round(v, 1)} Mbit/s`);
 /** MB/s → "28 kB/s" / "1.2 MB/s". */
-const mbsText = (v) => (v === undefined ? '—' : v < 1 ? `${Math.round(v * 1000)} kB/s` : `${round(v, 1)} MB/s`);
 /** Link speed in Mbit/s → "1 Gbps" / "100 Mbps". */
 const linkText = (v) => (v === undefined ? '—' : v >= 1000 ? `${round(v / 1000, 1)} Gbps` : `${Math.round(v)} Mbps`);
 const level = (value, warn, danger) => (value === undefined ? '' : value >= danger ? 'danger' : value >= warn ? 'warn' : '');
