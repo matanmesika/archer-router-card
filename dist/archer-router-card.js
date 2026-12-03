@@ -1,10 +1,10 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.4';
+const CARD_VERSION = '1.0.5';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
-  :host { --rp-glow: 0 6px 18px rgba(0,0,0,.35), 0 0 0 1px color-mix(in srgb, var(--rp-accent) 45%, transparent); --rp-accent: var(--netcard-accent, #4acbd6); --rp-ok: var(--success-color, #3fb950); --rp-warn: var(--warning-color, #f0a530); --rp-danger: var(--error-color, #e5484d); --rp-text: var(--primary-text-color); --rp-muted: var(--secondary-text-color); --rp-line: var(--ha-card-border-color, var(--divider-color)); --rp-bw: var(--ha-card-border-width, 1px); --rp-fill: var(--frosted-glass-control-surface, color-mix(in srgb, var(--primary-text-color) 6%, transparent)); --rp-r: calc(var(--ha-card-border-radius, 24px) - 10px); }
+  :host { --rp-accent: var(--netcard-accent, #4acbd6); --rp-ok: var(--success-color, #3fb950); --rp-warn: var(--warning-color, #f0a530); --rp-danger: var(--error-color, #e5484d); --rp-text: var(--primary-text-color); --rp-muted: var(--secondary-text-color); --rp-line: var(--ha-card-border-color, var(--divider-color)); --rp-bw: var(--ha-card-border-width, 1px); --rp-fill: var(--frosted-glass-control-surface, color-mix(in srgb, var(--primary-text-color) 6%, transparent)); --rp-r: calc(var(--ha-card-border-radius, 24px) - 10px); }
   ha-card { position: relative; overflow: hidden; padding: 0; container-type: inline-size; font-family: var(--ha-font-family-body, inherit); }
   .toggle { width: 46px; height: 26px; flex: none; position: relative; border: 0; border-radius: 999px; background: var(--rp-fill); outline: var(--rp-bw) solid var(--rp-line); cursor: pointer; transition: background .2s, box-shadow .2s; }
   .toggle::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--rp-muted); transition: inset-inline-start .2s, background .2s; }
@@ -12,15 +12,15 @@ const STYLE = `
   .toggle[aria-pressed=true]::after { inset-inline-start: 23px; background: var(--text-primary-color, #fff); }
   /* Header: logo tile, the device name and its firmware under it, like the author's other cards. */
   .head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 0; min-width: 0; }
-  .head .badge { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--rp-accent); box-shadow: 0 2px 10px color-mix(in srgb, var(--rp-accent) 45%, transparent); }
+  .head .badge { flex: none; width: 40px; height: 40px; border-radius: var(--card-badge-radius, 10px); display: grid; place-items: center; background: var(--rp-accent); box-shadow: 0 2px 10px color-mix(in srgb, var(--rp-accent) 45%, transparent); }
   .head .badge ha-icon { color: #fff; --mdc-icon-size: 26px; }
   .head .badge img { display: block; width: 82%; height: 82%; object-fit: contain; }
   .head .badge.logo { background: #fff; box-shadow: none; }
   .head .badge img[hidden], .head .badge ha-icon[hidden] { display: none; }
   .head .ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .head .ttl b, .head .ttl small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .head .title { font-size: 1.1rem; font-weight: 500; }
-  .head small { font-size: .85rem; color: var(--rp-muted); }
+  .head .title { font-size: var(--card-title-size, 1.1rem); font-weight: var(--card-title-weight, 500); }
+  .head small { font-size: var(--card-sub-size, .85rem); color: var(--rp-muted); }
   .head .pill { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--rp-ok); background: color-mix(in srgb, var(--rp-ok) 14%, transparent); cursor: pointer; }
   .head .pill ha-icon { --mdc-icon-size: 16px; }
   /* Parts of the line under the name open their entity. */
@@ -29,11 +29,9 @@ const STYLE = `
   .head .pill.danger { color: var(--rp-danger); background: color-mix(in srgb, var(--rp-danger) 14%, transparent); }
   .head .pill[hidden] { display: none; }
   /* Fixed height: the card never changes size when you switch sections. */
-  .body { box-sizing: border-box; padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
   .hero { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 12px; }
   /* The photo keeps its proportions at any card width: a fixed-height frame, the picture contained inside it. */
   .board { position: relative; width: 100%; max-width: 260px; height: 170px; justify-self: center; display: grid; place-items: center; border-radius: 18px; }
-  .board img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .board img[hidden] { display: none; }
   .board ha-icon { color: var(--rp-accent); --mdc-icon-size: 72px; }
   .board ha-icon[hidden] { display: none; }
@@ -53,8 +51,7 @@ const STYLE = `
   .tabs { flex: none; display: grid; grid-template-columns: repeat(var(--n, 4), auto); justify-content: stretch; gap: 4px; padding: 4px; border-radius: var(--rp-r); background: var(--rp-fill); }
   .tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 6px; min-width: 0; white-space: nowrap; border: 0; border-radius: max(4px, calc(var(--rp-r) - 4px)); color: var(--rp-muted); background: transparent; font: inherit; font-size: 14px; cursor: pointer; }
   .tabs button ha-icon { --mdc-icon-size: 18px; }
-  .tabs button.active { color: var(--rp-text); font-weight: 700; background: var(--ha-card-background, var(--card-background-color, #fff)); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
-  .tabs button.active ha-icon { color: var(--rp-accent); }
+  .tabs button.active { background: var(--pick-bg); color: var(--pick-fg); box-shadow: var(--pick-ring); font-weight: 600; }
   /* Narrow cards: only the open tab keeps its label. */
   /* Narrow card: every tab keeps its name, under its icon and a little smaller, so all of them fit. */
   @container (max-width: 440px) { .tabs { grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); } .tabs button { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; } .tabs button .lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .tabs button.active { grid-column: span 1; } }
@@ -84,11 +81,8 @@ const STYLE = `
   .tile.chip .k { font-size: 11px; }
   .tile.chip .v { font-size: 13px; }
   /* Tiles a little smaller inside the sections, in proportion to the card. */
-  :host .rows { gap: 6px; }
   :host .tile, :host .act { padding: 5px 9px; gap: 8px; }
   :host .tile ha-icon, :host .act ha-icon { --mdc-icon-size: 18px; }
-  
-  
   /* Switches in proportion to the smaller tiles. */
   :host .toggle { width: 34px; height: 20px; }
   :host .toggle::after { top: 3px; width: 14px; height: 14px; }
@@ -105,10 +99,10 @@ const STYLE = `
   .pop-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .pop-head b { font-size: 15px; }
   .pop-head small { margin-inline-start: auto; color: var(--rp-muted); font-size: 12px; white-space: nowrap; }
-  .back { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px 5px 6px; border: var(--rp-bw) solid var(--rp-line); border-radius: 999px; background: transparent; color: var(--rp-text); font: inherit; font-size: 13px; cursor: pointer; }
-  .back ha-icon { --mdc-icon-size: 18px; }
+  .back { display: inline-flex; align-items: center; gap: 2px; min-height: 34px; margin-inline-start: -6px; padding: 4px 12px 4px 4px; border: 0; border-radius: 999px; color: color-mix(in srgb, var(--rp-accent) 55%, var(--primary-text-color)); background: color-mix(in srgb, var(--rp-accent) 13%, transparent); font: inherit; font-weight: 600; cursor: pointer; }
+  .back:hover { background: color-mix(in srgb, var(--rp-accent) 22%, transparent); }
+  .back ha-icon { --mdc-icon-size: 22px; }
   .pop .rc { flex: none; margin-inline-start: auto; padding: 4px 10px; border: var(--rp-bw) solid var(--rp-line); border-radius: 999px; background: transparent; color: var(--rp-text); font: inherit; font-size: 11px; cursor: pointer; transition: box-shadow .2s, color .2s, border-color .2s; }
-  .pop .rc:hover { box-shadow: var(--rp-glow); }
   .pop .rc.armed { color: var(--rp-warn); border-color: var(--rp-warn); }
   .pop-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-auto-rows: min-content; gap: 6px; padding: 6px; margin: -6px; }
   /* Only a tab with more lines than fit scrolls, inside the card; a fade shows there's more below. */
@@ -118,13 +112,15 @@ const STYLE = `
   .tile.link { cursor: pointer; }
   /* Hover, as on the author's other cards: a shadow with a thin accent ring before the tap, on everything you can tap. */
   .tile, .act, .tabs button, .head .pill { transition: box-shadow .2s ease, background .2s ease, filter .2s ease; }
-  .tile.link:hover, .act:not(:disabled):hover, .head .pill:hover { box-shadow: var(--rp-glow); }
-  .tabs button:not(.active):hover { background: color-mix(in srgb, var(--rp-accent) 14%, transparent); }
+  .head .pill:hover { box-shadow: var(--card-hover); }
   /* One hover for everything you can tap: the same shadow and thin accent ring as on the author's other cards. */
   .tile.wide { grid-column: span 2; }
   .tile ha-icon { flex: none; color: var(--rp-accent); --mdc-icon-size: 20px; }
-  .tile.warn ha-icon, .tile.warn .v { color: var(--rp-warn); }
-  .tile.danger ha-icon, .tile.danger .v { color: var(--rp-danger); }
+  /* Alerts look the same in every card: the whole tile gets a light tint of the alert colour and the value takes that colour. */
+  .tile.warn .v { color: var(--rp-warn); }
+  .tile.danger .v { color: var(--rp-danger); }
+  .tile.tile.warn { background-image: linear-gradient(color-mix(in srgb,var(--rp-warn) 16%,transparent),color-mix(in srgb,var(--rp-warn) 16%,transparent)); }
+  .tile.tile.danger { background-image: linear-gradient(color-mix(in srgb,var(--rp-danger) 16%,transparent),color-mix(in srgb,var(--rp-danger) 16%,transparent)); }
   .tile.ok .v { color: var(--rp-ok); }
   .tile div { display: flex; flex-direction: column; min-width: 0; }
   .tile .k { font-size: 12px; line-height: 1.25; color: var(--rp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -133,17 +129,15 @@ const STYLE = `
   .tile .bar span { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--rp-accent); }
   .tile.warn .bar span { background: var(--rp-warn); }
   .tile.danger .bar span { background: var(--rp-danger); }
-
   /* Network cards: a switch inside a tile, a photo that opens the admin page. */
   .tile .toggle { margin-inline-start: auto; }
   .tile .toggle:disabled { opacity: .5; cursor: default; }
   .tile.off ha-icon { color: var(--rp-muted); }
   .board { cursor: default; }
   .board.link { cursor: pointer; }
-  .board img { filter: drop-shadow(0 8px 18px rgba(0,0,0,.30)); }
-  .toggle:not(:disabled):hover { box-shadow: var(--rp-glow); }
+  .board img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0,0,0,.30)); }
   /* Six columns: a tile takes half a row, a switch tile a third (three in a row), a wide tile the whole row. */
-  :host .rows { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  :host .rows { gap: 6px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
   :host .rows > * { grid-column: span 3; }
   :host .rows > .grp, :host .rows > .chips, :host .rows > .wide { grid-column: 1 / -1; }
   :host .rows > .third { grid-column: span 2; }
@@ -154,9 +148,9 @@ const STYLE = `
   :host .tile.third .k { grid-area: k; }
   :host .tile.third .v { grid-area: v; }
   :host .tile.third .toggle { grid-area: t; margin: 0; }
-  .board:focus-visible { outline: 2px solid var(--rp-accent); outline-offset: 2px; }
+  .board:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   /* A fixed size, set by the Overview section; only a much longer section scrolls inside the card, so the card never jumps. */
-  .body { height: var(--netcard-height, 520px); }
+  .body { box-sizing: border-box; padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; height: var(--netcard-height, 520px); }
   /* Once measured, the list area takes the height the Overview needs (see _size). */
   .body.sized { height: auto; }
   .body.sized .rows { flex: none; box-sizing: border-box; }
@@ -806,14 +800,20 @@ console.info(`%c ${PROFILE.cardName.toUpperCase()} %c v${CARD_VERSION} `, `color
   const TAG = 'archer-router-card';
   // Hover: anything you can tap gets a soft shadow and a ring in the card's own accent; tabs too.
   const CSS = `
+    /* The shared design rules of these cards (one template for all of them):
+       hover: --card-hover (a glow in the card's colour, a ring and a light fill); keyboard focus: the same ring;
+       selected (a chosen tab, mode, option or day): --pick-bg / --pick-fg / --pick-ring, a light tint and ring in the card's colour;
+       header: the logo 40px with --card-badge-radius corners, the title --card-title-size / --card-title-weight, the line under it --card-sub-size. */
     /* The logo in the header opens the device's page in Settings. */
     :is(.head, header) .badge { cursor: pointer; transition: box-shadow .2s ease; }
-    :is(.head, header) .badge:hover { box-shadow: var(--card-glow); }
+    :is(.head, header) .badge:hover { box-shadow: var(--card-hover); }
     /* An icon keeps its place while it loads, so the text beside it never gets narrower afterwards. */
     ha-icon:not([hidden]) { min-width: var(--mdc-icon-size, 24px); min-height: var(--mdc-icon-size, 24px); }
-    :host { --card-glow: 0 6px 18px rgba(0,0,0,.35), 0 0 0 1px color-mix(in srgb, var(--rp-accent) 45%, transparent); }
-    :where(button, [role="button"], [role="tab"], select, a[href], .tile.link, .act, .board.link) { transition: box-shadow .2s ease, background-color .2s ease, border-color .2s ease; }
-    :where(button, [role="button"], [role="tab"], select, a[href], .tile.link, .act, .board.link):not(:disabled):not([disabled]):hover { box-shadow: var(--card-glow); }
+    :host { --card-glow: 0 4px 14px color-mix(in srgb, var(--rp-accent) 30%, transparent), 0 0 0 1px color-mix(in srgb, var(--rp-accent) 45%, transparent); --card-hover: var(--card-glow), inset 0 0 0 999px color-mix(in srgb, var(--primary-text-color) 6%, transparent); --pick-bg: color-mix(in srgb, var(--rp-accent) 20%, transparent); --pick-fg: color-mix(in srgb, var(--rp-accent) 65%, var(--primary-text-color)); --pick-ring: inset 0 0 0 1px color-mix(in srgb, var(--rp-accent) 45%, transparent); --card-title-size: 1.1rem; --card-title-weight: 500; --card-sub-size: .85rem; --card-badge-radius: 10px; }
+    :where(button, [role="button"], [role="tab"], select, a[href], .tile.link, .act, .board.link) { -webkit-tap-highlight-color: transparent; transition: box-shadow .2s ease, background-color .2s ease, border-color .2s ease; }
+    :where(button, [role="button"], [role="tab"], select, a[href], .tile.link, .act, .board.link):not(:disabled):not([disabled]):hover { box-shadow: var(--card-hover); }
+    /* Keyboard focus: the same ring on every card. */
+    :where(button, [role="button"], [role="tab"], select, input, summary, a[href]):focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   `;
   let sheet;
   const style = () => {
