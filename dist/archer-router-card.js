@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.9';
+const CARD_VERSION = '1.0.10';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
