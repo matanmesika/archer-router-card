@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.8';
+const CARD_VERSION = '1.0.9';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -675,14 +675,26 @@ class NetCard extends HTMLElement {
     const reconnectOf = (tracker) => { const dev = entities[tracker]?.device_id; return dev ? Object.values(entities).find((e) => e.device_id === dev && e.entity_id.startsWith('button.') && e.entity_id.endsWith('_reconnect'))?.entity_id : undefined; };
     let list;
     if (PROFILE.clientSource === 'router') {
-      const viaAp = new Map(omada.map((s) => [s.attributes.ip, s]));
-      list = all.filter((s) => s.attributes.ap_name !== undefined).map((s) => {
-        const a = s.attributes, ap = a.connection === 'wired' ? viaAp.get(a.ip) : undefined;
+      // The router's own clients: its integration's trackers (newer versions no longer publish ap_name),
+      // without the router itself. A client it sees on the cable is shown with the access point's network
+      // when exactly one wireless access point tracker has the same MAC.
+      const macKey = (m) => String(m ?? '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+      const viaAp = new Map();
+      for (const s of omada.filter((o) => o.attributes.connection_type !== 'wired')) {
+        const key = macKey(s.attributes.mac);
+        if (key.length === 12) viaAp.set(key, viaAp.has(key) ? null : s);
+      }
+      const ours = all.filter((s) => (entities[s.entity_id]?.platform === 'tplink_router' || s.attributes.ap_name !== undefined)
+        && s.attributes.connection != null && entities[s.entity_id]?.device_id !== this._dev?.id);
+      list = ours.map((s) => {
+        const a = s.attributes, ap = /wired/i.test(a.connection ?? '') ? viaAp.get(macKey(a.mac)) ?? undefined : undefined;
         const kind = ap ? 'ap' : kindOf(a.connection);
         const sig = Number.isFinite(Number(a.signal)) && a.signal !== null ? `${a.signal} dBm` : '';
         const detail = ap ? `${ap.attributes.connected_ap} · ${label[kindOf(ap.attributes.ssid)]} · ${band(ap.attributes.band)}` : [band(a.band), sig].filter(Boolean).join(' · ');
         return { kind, entity: s.entity_id, k: name(s), v: [a.ip, detail].filter(Boolean).join(' · '), rc: ap && reconnectOf(ap.entity_id) };
       });
+      // Without the router's trackers (its integration off), list what the access point reports.
+      if (!list.length) list = omada.map((s) => ({ kind: kindOf(s.attributes.ssid), entity: s.entity_id, k: name(s), v: [s.attributes.ip, `${s.attributes.connected_ap} · ${band(s.attributes.band)}`].filter(Boolean).join(' · '), rc: reconnectOf(s.entity_id) }));
     } else {
       const dev = this._dev, mine = omada.filter((s) => [dev?.name_by_user, dev?.name, dev?.model].some((n) => n && String(n).toLowerCase().includes(String(s.attributes.connected_ap).toLowerCase())));
       list = (mine.length ? mine : omada).map((s) => ({ kind: kindOf(s.attributes.ssid), entity: s.entity_id, k: name(s), v: [s.attributes.ip, band(s.attributes.band)].filter(Boolean).join(' · '), rc: reconnectOf(s.entity_id) }));
