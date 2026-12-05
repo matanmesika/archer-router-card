@@ -175,6 +175,15 @@ const uid = (suffix, idRe) => (e) => {
 };
 const upnp = (key, domain) => (e) => e.platform === 'upnp' && e.translation_key === key && (!domain || e.entity_id.startsWith(`${domain}.`));
 const PORTS = [0, 1, 2, 3, 4];
+/** Whether the router is online: its own internet status first, else UPnP/IGD's WAN status; undefined when neither knows. */
+const internetOn = (card) => {
+  const s = card._s('internet')?.state;
+  if (s && !['unknown', 'unavailable'].includes(s)) return s === 'connected';
+  const w = card._s('wan')?.state;
+  return w === 'on' ? true : w === 'off' ? false : undefined;
+};
+/** The entity the Internet tile and the pill open: the one the status came from. */
+const internetRole = (card) => (['unknown', 'unavailable', undefined].includes(card._s('internet')?.state) ? 'wan' : 'internet');
 const PROFILE = {
   tag: 'archer-router-card',
   cardName: 'Archer Router Card',
@@ -203,6 +212,8 @@ const PROFILE = {
     wan_ipv6_on: uid('_wan_ipv6_enabled', /^sensor\..*_wan_ipv6_enabled$/), wan_ipv6: uid('_wan_ipv6_addr', /^sensor\..*_wan_ipv6_address$/),
     fetching: uid('_scanning', /^switch\..*_router_data_fetching$/), vpn_ipsec: uid('_ipsec', /^switch\..*_vpn_server_ipsec$/),
     ...Object.fromEntries(PORTS.flatMap((p) => [[`port${p}_speed`, uid(`_port_${p}_link_speed`, new RegExp(`^sensor\\..*_port_${p}_link_speed$`))], [`port${p}_link`, uid(`_port_${p}_connectivity`, new RegExp(`^binary_sensor\\..*_port_${p}_connectivity$`))]])),
+    // The router's own internet status (integration 2.50+), read first; UPnP/IGD's WAN status is the fallback.
+    internet: uid('_internet_status', /^sensor\..*_internet_status$/),
     wan: upnp('wan_status', 'binary_sensor'), down: upnp('download_speed'), up: upnp('upload_speed'),
     rx: upnp('data_received'), tx: upnp('data_sent'), uptime: upnp('uptime'),
   },
@@ -214,11 +225,12 @@ const PROFILE = {
     return [dev?.sw_version && [`Firmware ${dev.sw_version.split(' ')[0]}`, card._fwEntity(), dev.id && `/config/devices/device/${dev.id}`], h !== undefined && [`Up ${uptimeText(h * 3600)}`, card._map?.uptime]].filter(Boolean);
   },
   clientSource: 'router',
-  pillRole: 'wan',
+  // The pill opens the entity the status came from.
+  pillRole: (card) => internetRole(card),
   pill: (card) => {
-    const w = card._s('wan');
-    if (!w || !['on', 'off'].includes(w.state)) return undefined;
-    return w.state === 'on' ? { text: 'Online', icon: 'mdi:web-check' } : { text: 'Offline', icon: 'mdi:web-off', bad: true };
+    const on = internetOn(card);
+    if (on === undefined) return undefined;
+    return on ? { text: 'Online', icon: 'mdi:web-check' } : { text: 'Offline', icon: 'mdi:web-off', bad: true };
   },
   gauges: (card) => {
     const n = card._n('clients');
@@ -228,10 +240,10 @@ const PROFILE = {
   // Same four sections, in the same order, as the access point card: Overview · Wi-Fi · Clients · System.
   sections: [
     { id: 'overview', label: 'Overview', icon: 'mdi:view-dashboard-outline', tiles: (c) => {
-      const w = c._s('wan'), on = w?.state === 'on', wu = c._n('wan_uptime');
+      const on = internetOn(c), known = on !== undefined, wu = c._n('wan_uptime');
       return [
         { group: 'Internet' },
-        { icon: on ? 'mdi:web-check' : 'mdi:web-off', k: 'Internet', v: !w ? '—' : on ? 'Connected' : 'Disconnected', role: 'wan', lvl: !w ? '' : on ? 'ok' : 'danger' },
+        { icon: on ? 'mdi:web-check' : 'mdi:web-off', k: 'Internet', v: !known ? '—' : on ? 'Connected' : 'Disconnected', role: internetRole(c), lvl: !known ? '' : on ? 'ok' : 'danger' },
         { icon: 'mdi:timer-outline', k: 'Connected for', v: wu !== undefined ? uptimeText(wu) : '—', role: 'wan_uptime' },
         { icon: 'mdi:ip-network-outline', k: 'Public address (WAN)', v: c._s('wan_ip')?.state ?? '—', role: 'wan_ip', wide: true },
         // IPv6 only when the router has it on.
@@ -529,7 +541,7 @@ class NetCard extends HTMLElement {
     });
     root.querySelector('[data-g="cpu"]').addEventListener('click', () => this._more(this._map?.cpu));
     root.querySelector('[data-g="ram"]').addEventListener('click', () => this._more(this._map?.ram));
-    root.querySelector('.pill').addEventListener('click', () => this._more(this._map?.[PROFILE.pillRole]));
+    root.querySelector('.pill').addEventListener('click', () => this._more(this._map?.[typeof PROFILE.pillRole === 'function' ? PROFILE.pillRole(this) : PROFILE.pillRole]));
     const sub = root.querySelector('.sub');
     const openPart = (el) => {
       if (el?.dataset.more) return this._more(el.dataset.more);
