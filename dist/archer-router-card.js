@@ -823,16 +823,19 @@ class NetCardEditor extends HTMLElement {
       });
       this.appendChild(this._form);
     }
+    // Home Assistant sends the editor a new hass on every state change; give the form a new schema or data only when
+    // it really changed, so the form isn't rebuilt (and a field being typed in doesn't lose focus) several times a second.
+    const setIf = (key, value) => { const json = JSON.stringify(value); if (this._form[`__${key}`] !== json) { this._form[`__${key}`] = json; this._form[key] = value; } };
     this._form.hass = this._hass;
-    this._form.data = this._config;
-    this._form.schema = [
+    setIf('data', this._config);
+    setIf('schema', [
       { name: 'device_id', selector: { device: { integration: PROFILE.integration } } },
       { name: 'url', selector: { text: { type: 'url' } } },
       { type: 'grid', name: '', schema: [
         { name: 'name', selector: { text: {} } },
         { name: 'section', selector: { select: { mode: 'dropdown', options: PROFILE.sections.map((s) => ({ value: s.id, label: s.label })) } } },
       ] },
-    ];
+    ]);
   }
 }
 
