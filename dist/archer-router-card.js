@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.10';
+const CARD_VERSION = '1.0.11';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -315,6 +315,20 @@ const PROFILE = {
 /** Each network card's height on this page, so the router and the access point cards line up. */
 const NET_SIZES = (window.__netcardSizes ??= new Map());
 const esc = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** Puts html into a container but replaces only the children that changed (and keeps the scroll position),
+ *  so a list that is being scrolled doesn't jump back or stop when a value in it updates. */
+function patchChildren(el, html) {
+  if (el.dataset.html === html) return;
+  const top = el.scrollTop;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  const next = [...tmp.children], prev = [...el.children];
+  next.forEach((n, i) => { const o = prev[i]; if (!o) el.appendChild(n); else if (o.outerHTML !== n.outerHTML) o.replaceWith(n); });
+  prev.slice(next.length).forEach((o) => o.remove());
+  el.dataset.html = html;
+  if (el.scrollTop !== top) el.scrollTop = top;
+}
 const num = (state) => { const n = Number(state?.state); return state && Number.isFinite(n) ? n : undefined; };
 const round = (n, d = 1) => (n === undefined ? undefined : Number(n.toFixed(d)));
 /** Seconds → "4d 3h" / "3h 12m" / "12m". */
@@ -753,7 +767,9 @@ class NetCard extends HTMLElement {
     const rows = root.querySelector('.rows');
     if (rows.dataset.html !== html) {
       const same = rows.dataset.section === this._section;
-      rows.dataset.html = html; rows.dataset.section = this._section; rows.innerHTML = html;
+      rows.dataset.section = this._section;
+      // Same section: replace only the tiles that changed, so scrolling isn't interrupted.
+      if (same) patchChildren(rows, html); else { rows.dataset.html = html; rows.innerHTML = html; }
       if (!same) { rows.scrollTop = 0; this._msg = undefined; }
       rows.classList.toggle('more', rows.scrollHeight > rows.clientHeight + 2);
       rows.classList.toggle('end', rows.scrollTop + rows.clientHeight >= rows.scrollHeight - 4);
@@ -769,7 +785,7 @@ class NetCard extends HTMLElement {
     if (!box) return;
     const p = this._pop && this._pops?.[this._pop];
     box.hidden = !p;
-    if (!p) return;
+    if (!p) { delete box.dataset.pop; return; }
     const rows = p.rows.map((r) => {
       if (r.group) return `<div class="grp">${esc(r.group)}</div>`;
       const ent = r.entity ?? (r.role ? this._map?.[r.role] : undefined);
@@ -777,8 +793,16 @@ class NetCard extends HTMLElement {
       const rc = r.rc ? `<button type="button" class="rc ${armed ? 'armed' : ''}" data-rc="${esc(r.rc)}" title="Disconnect it, so it connects again (to the strongest signal)">${armed ? 'Tap again' : sent ? 'Sent' : 'Reconnect'}</button>` : '';
       return `<div class="tile ${r.lvl || ''} ${ent ? 'link' : ''}" ${ent ? `data-entity="${esc(ent)}"` : ''}><ha-icon icon="${r.icon}"></ha-icon><div><span class="k">${esc(r.k)}</span><span class="v">${esc(r.v)}</span></div>${rc}</div>`;
     }).join('');
-    const html = `<div class="pop-head"><button type="button" class="back" data-back><ha-icon icon="mdi:arrow-left"></ha-icon><span>Back</span></button><b>${esc(p.title)}</b>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</div><div class="pop-list">${rows}</div>`;
-    if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+    const head = `<button type="button" class="back" data-back><ha-icon icon="mdi:arrow-left"></ha-icon><span>Back</span></button><b>${esc(p.title)}</b>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}`;
+    // The same pop-up stays in place while its values change: only the lines that changed are replaced,
+    // so a list being scrolled keeps its position and its momentum.
+    if (box.dataset.pop !== this._pop || !box.querySelector('.pop-list')) {
+      box.dataset.pop = this._pop;
+      box.innerHTML = `<div class="pop-head">${head}</div><div class="pop-list"></div>`;
+    }
+    const headEl = box.querySelector('.pop-head');
+    if (headEl.dataset.html !== head) { headEl.dataset.html = head; headEl.innerHTML = head; }
+    patchChildren(box.querySelector('.pop-list'), rows);
   }
 }
 
