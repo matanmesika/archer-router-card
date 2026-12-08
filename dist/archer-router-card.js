@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.0.11';
+const CARD_VERSION = '1.1.0';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -104,6 +104,13 @@ const STYLE = `
   .back ha-icon { --mdc-icon-size: 22px; }
   .pop .rc { flex: none; margin-inline-start: auto; padding: 4px 10px; border: var(--rp-bw) solid var(--rp-line); border-radius: 999px; background: transparent; color: var(--rp-text); font: inherit; font-size: 11px; cursor: pointer; transition: box-shadow .2s, color .2s, border-color .2s; }
   .pop .rc.armed { color: var(--rp-warn); border-color: var(--rp-warn); }
+  /* Wi-Fi password pop-up: the QR code to scan, on white so phones read it in dark mode too. */
+  .pop .qrbox { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 2px; }
+  .pop .qrbox svg { width: min(210px, 70%); height: auto; border-radius: 10px; }
+  .pop .qrbox small { color: var(--rp-muted); font-size: 11px; }
+  .pop .rc.done { color: var(--rp-ok, #34b870); border-color: currentColor; }
+  /* A small tile that opens a pop-up (the passwords): its arrow sits where a switch would. */
+  :host .tile.third > .chev { grid-area: t; margin: 0; justify-self: end; }
   .pop-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: auto; display: grid; grid-auto-rows: min-content; gap: 6px; padding: 6px; margin: -6px; }
   /* Only a tab with more lines than fit scrolls, inside the card; a fade shows there's more below. */
   .rows.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
@@ -258,7 +265,12 @@ const PROFILE = {
       const t = (role, icon, k, band) => c._map[role] && { icon, k, v: c._on(role) ? 'On' : c._s(role)?.state === 'off' ? 'Off' : '—', role, toggle: role, third: true, title: `${k} ${band}`, aria: `${k} ${band}` };
       const band = (b, label) => { const list = [t(`wifi_${b}`, 'mdi:wifi', 'Wi-Fi', label), t(`iot_${b}`, 'mdi:home-automation', 'IoT', label), t(`guest_${b}`, 'mdi:account-multiple-outline', 'Guest', label)].filter(Boolean); return list.length ? [{ group: label }, ...list] : []; };
       const mlo = [t('mlo_24', 'mdi:wifi-plus', '2.4 GHz', 'MLO'), t('mlo_5', 'mdi:wifi-plus', '5 GHz', 'MLO')].filter(Boolean);
-      return [...band('24', '2.4 GHz'), ...band('5', '5 GHz'), mlo.length && { group: 'Multi-link (MLO)' }, ...mlo];
+      // Passwords (router integration with "Read Wi-Fi network names and passwords" on): one tile per network.
+      const pw = wifiPasswords(c, (e) => e.device_id === c._dev?.id);
+      const nets = (net) => pw.filter((p) => p.a.network === net).map((p) => ({ ...p, band: String(p.a.band ?? '').replace(/GHz$/, ' GHz') })).sort((a, b) => a.band.localeCompare(b.band, undefined, { numeric: true }));
+      const pwt = [['host', 'wifi', 'Wi-Fi'], ['iot', 'iot', 'IoT'], ['guest', 'guest', 'Guest']].map(([net, key, k]) => { const n = nets(net); return n.length ? passwordTile(key, 'mdi:wifi-lock', k, n) : null; }).filter(Boolean);
+      // Passwords right under the networks, before the multi-link switches (usually off), so they show without scrolling.
+      return [...band('24', '2.4 GHz'), ...band('5', '5 GHz'), pwt.length && { group: 'Passwords' }, ...pwt, mlo.length && { group: 'Multi-link (MLO)' }, ...mlo];
     } },
     { id: 'clients', label: 'Clients', icon: 'mdi:devices', tiles: (c) => {
       const v = (r) => { const n = c._n(r); return n === undefined ? '—' : String(Math.round(n)); };
@@ -315,6 +327,154 @@ const PROFILE = {
 /** Each network card's height on this page, so the router and the access point cards line up. */
 const NET_SIZES = (window.__netcardSizes ??= new Map());
 const esc = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/* ---------- Wi-Fi QR code (byte mode, error correction M, versions 1–10; no library) ----------
+   Follows ISO/IEC 18004: Reed–Solomon over GF(256) (poly 0x11D), the eight masks scored by the four penalty rules. */
+const qrMatrix = (text) => {
+  const data = [...new TextEncoder().encode(text)];
+  // [error-correction codewords per block, blocks of the first group, data per block, blocks of the second group (data + 1)]
+  const M = [null, [10, 1, 16, 0], [16, 1, 28, 0], [26, 1, 44, 0], [18, 2, 32, 0], [24, 2, 43, 0], [16, 4, 27, 0], [18, 4, 31, 0], [22, 2, 38, 2], [22, 3, 36, 2], [26, 4, 43, 1]];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  let ver = 1;
+  for (; ver <= 10; ver++) {
+    const [, b1, d1, b2] = M[ver];
+    if (4 + (ver < 10 ? 8 : 16) + 8 * data.length <= 8 * (b1 * d1 + b2 * (d1 + 1))) break;
+  }
+  if (ver > 10) return null;
+  const [ecLen, b1, d1, b2] = M[ver], capacity = b1 * d1 + b2 * (d1 + 1);
+  // Bit stream: mode 0100, length, bytes, terminator, padding.
+  const bits = [];
+  const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+  put(4, 4); put(data.length, ver < 10 ? 8 : 16); data.forEach((b) => put(b, 8));
+  put(0, Math.min(4, capacity * 8 - bits.length));
+  while (bits.length % 8) bits.push(0);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  for (let p = 0; words.length < capacity; p++) words.push(p % 2 ? 0x11 : 0xEC);
+  // Reed–Solomon.
+  const EXP = new Array(512), LOG = new Array(256);
+  for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x = (x << 1) ^ (x & 0x80 ? 0x11D : 0); }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const mul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0);
+  let gen = [1];
+  for (let i = 0; i < ecLen; i++) { const g = new Array(gen.length + 1).fill(0); gen.forEach((c, j) => { g[j] ^= c; g[j + 1] ^= mul(c, EXP[i]); }); gen = g; }
+  const ecc = (block) => {
+    const r = new Array(ecLen).fill(0);
+    block.forEach((b) => { const f = b ^ r.shift(); r.push(0); for (let j = 0; j < ecLen; j++) r[j] ^= mul(gen[j + 1], f); });
+    return r;
+  };
+  const blocks = [];
+  for (let i = 0, at = 0; i < b1 + b2; i++) { const n = d1 + (i < b1 ? 0 : 1); blocks.push(words.slice(at, at + n)); at += n; }
+  const ecs = blocks.map(ecc), out = [];
+  for (let i = 0; i <= d1; i++) blocks.forEach((b) => i < b.length && out.push(b[i]));
+  for (let i = 0; i < ecLen; i++) ecs.forEach((e) => out.push(e[i]));
+  // Function patterns.
+  const size = ver * 4 + 17, m = [], fn = [];
+  for (let i = 0; i < size; i++) { m.push(new Array(size).fill(false)); fn.push(new Array(size).fill(false)); }
+  const set = (x, y, v) => { m[y][x] = v; fn[y][x] = true; };
+  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+    }
+  };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+  const al = ALIGN[ver];
+  al.forEach((ay, i) => al.forEach((ax, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const format = (mask) => {
+    const d = (0 << 3) | mask; // level M = 00
+    let r = d;
+    for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const b = ((d << 10) | r) ^ 0x5412;
+    const bit = (i) => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+    set(8, size - 8, true);
+  };
+  format(0);
+  if (ver >= 7) {
+    let r = ver;
+    for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const b = (ver << 12) | r;
+    for (let i = 0; i < 18; i++) { const v = ((b >>> i) & 1) === 1, a = size - 11 + (i % 3), c = Math.floor(i / 3); set(a, c, v); set(c, a, v); }
+  }
+  // Data, in the zigzag order.
+  let k = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+      const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+      if (!fn[y][x] && k < out.length * 8) { m[y][x] = ((out[k >>> 3] >>> (7 - (k & 7))) & 1) === 1; k++; }
+    }
+  }
+  const MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0,
+    (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0];
+  const apply = (mask) => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && MASKS[mask](x, y)) m[y][x] = !m[y][x]; };
+  const penalty = () => {
+    let p = 0, dark = 0;
+    const runs = (get) => {
+      for (let a = 0; a < size; a++) {
+        let run = 1;
+        for (let b = 1; b <= size; b++) {
+          if (b < size && get(a, b) === get(a, b - 1)) run++;
+          else { if (run >= 5) p += run - 2; run = 1; }
+        }
+        for (let b = 0; b + 10 < size + 4; b++) {
+          const at = (i) => (b + i - 4 >= 0 && b + i - 4 < size ? get(a, b + i - 4) : false);
+          const pat = [1, 0, 1, 1, 1, 0, 1].map(Boolean);
+          const core = pat.every((v, i) => at(i + 4) === v);
+          if (core && ([0, 1, 2, 3].every((i) => !at(i)) || [11, 12, 13, 14].every((i) => !at(i)))) p += 40;
+        }
+      }
+    };
+    runs((a, b) => m[a][b]); runs((a, b) => m[b][a]);
+    for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) { const c = m[y][x]; if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) p += 3; }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (m[y][x]) dark++;
+    return p + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+  };
+  let best = 0, bestScore = Infinity;
+  for (let mask = 0; mask < 8; mask++) { apply(mask); format(mask); const s = penalty(); if (s < bestScore) { bestScore = s; best = mask; } apply(mask); }
+  apply(best); format(best);
+  return m;
+};
+
+/** The QR code as an SVG (dark modules on white, with the quiet zone), sized by its container. */
+const qrSvg = (text) => {
+  const m = qrMatrix(text);
+  if (!m) return '';
+  const n = m.length + 8;
+  let d = '';
+  m.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="Wi-Fi QR code"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+};
+
+/** Wi-Fi password sensors of the integration (TP-Link Router with "Read Wi-Fi network names and passwords" on, Omada with "SSID password sensors" on): the ones
+ *  whose state carries the network name, password and QR payload. `keep` picks the ones that belong to this card. */
+const wifiPasswords = (card, keep) => Object.values(card._hass?.entities ?? {})
+  .filter((e) => e.platform === PROFILE.integration && !e.disabled_by && keep(e))
+  .map((e) => ({ id: e.entity_id, a: card._hass.states[e.entity_id]?.attributes ?? {} }))
+  .filter((p) => p.a.wifi_qr !== undefined && p.a.ssid);
+/** A password tile: the password hidden; a tap opens it with the QR code to scan and a Copy button. */
+const passwordTile = (key, icon, k, nets) => {
+  const n = nets[0], pw = n.a.password;
+  const rows = nets.length > 1 && nets.some((x) => x.a.ssid !== n.a.ssid || x.a.password !== pw)
+    ? nets.flatMap((x) => [{ group: x.band }, ...passwordRows(x)])
+    : passwordRows(n);
+  return { icon, k, v: pw ? '••••••••' : 'Open', title: n.a.ssid, third: true, pop: { id: `pw_${key}`, title: `${k} password`, sub: n.a.ssid, rows } };
+};
+const passwordRows = (n) => [
+  { icon: 'mdi:wifi', k: 'Network', v: n.a.ssid, entity: n.id },
+  { icon: 'mdi:key-variant', k: 'Password', v: n.a.password || 'None (open network)', copy: n.a.password || undefined },
+  { qr: n.a.wifi_qr, label: `Scan to join ${n.a.ssid}` },
+];
 
 /** Puts html into a container but replaces only the children that changed (and keeps the scroll position),
  *  so a list that is being scrolled doesn't jump back or stop when a value in it updates. */
@@ -537,6 +697,14 @@ class NetCard extends HTMLElement {
     }, true);
     root.querySelector('.pop').addEventListener('click', (ev) => {
       if (ev.target.closest('[data-back]')) { this._pop = null; return this._renderPop(); }
+      // Copy: the password to the clipboard (the textarea way where the clipboard API is missing).
+      const copy = ev.target.closest('[data-copy]')?.dataset.copy;
+      if (copy !== undefined) {
+        const done = () => { this._copied = copy; this._copiedAt = Date.now(); this._renderPop(); setTimeout(() => this._renderPop(), 2100); };
+        const legacy = () => { const t = document.createElement('textarea'); t.value = copy; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } finally { t.remove(); } };
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(copy).then(done, legacy); else legacy();
+        return;
+      }
       // Reconnect: the first tap asks, the second sends it.
       const rc = ev.target.closest('[data-rc]')?.dataset.rc;
       if (rc) {
@@ -788,10 +956,13 @@ class NetCard extends HTMLElement {
     if (!p) { delete box.dataset.pop; return; }
     const rows = p.rows.map((r) => {
       if (r.group) return `<div class="grp">${esc(r.group)}</div>`;
+      if (r.qr) return `<div class="qrbox">${qrSvg(r.qr)}${r.label ? `<small>${esc(r.label)}</small>` : ''}</div>`;
       const ent = r.entity ?? (r.role ? this._map?.[r.role] : undefined);
       const armed = r.rc && this._rcArmed === r.rc, sent = r.rc && this._rcSent?.id === r.rc && Date.now() - this._rcSent.at < 8000;
+      const copied = r.copy !== undefined && this._copied === r.copy && Date.now() - this._copiedAt < 2000;
+      const cp = r.copy !== undefined ? `<button type="button" class="rc ${copied ? 'done' : ''}" data-copy="${esc(r.copy)}" title="Copy to the clipboard">${copied ? 'Copied' : 'Copy'}</button>` : '';
       const rc = r.rc ? `<button type="button" class="rc ${armed ? 'armed' : ''}" data-rc="${esc(r.rc)}" title="Disconnect it, so it connects again (to the strongest signal)">${armed ? 'Tap again' : sent ? 'Sent' : 'Reconnect'}</button>` : '';
-      return `<div class="tile ${r.lvl || ''} ${ent ? 'link' : ''}" ${ent ? `data-entity="${esc(ent)}"` : ''}><ha-icon icon="${r.icon}"></ha-icon><div><span class="k">${esc(r.k)}</span><span class="v">${esc(r.v)}</span></div>${rc}</div>`;
+      return `<div class="tile ${r.lvl || ''} ${ent ? 'link' : ''}" ${ent ? `data-entity="${esc(ent)}"` : ''}><ha-icon icon="${r.icon}"></ha-icon><div><span class="k">${esc(r.k)}</span><span class="v">${esc(r.v)}</span></div>${rc}${cp}</div>`;
     }).join('');
     const head = `<button type="button" class="back" data-back><ha-icon icon="mdi:arrow-left"></ha-icon><span>Back</span></button><b>${esc(p.title)}</b>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}`;
     // The same pop-up stays in place while its values change: only the lines that changed are replaced,
