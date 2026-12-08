@@ -21,7 +21,7 @@ Everything is found automatically: add the card and pick your router (or let it 
 
 **Overview:** internet status, how long it has been connected, the public address, the IPv6 address when the router has IPv6 on, the speed now and the data since the last restart.
 
-**Wi-Fi:** every network (Wi-Fi, IoT, Guest) per band, three to a row, each with its switch, and the multi-link (MLO) networks when the router has them.
+**Wi-Fi:** every network (Wi-Fi, IoT, Guest) per band, three to a row, each with its switch, and the multi-link (MLO) networks when the router has them. With the integration's Wi-Fi password sensors on, a **Passwords** row: the password stays hidden until you tap it; the pop-up shows the network, the password with a Copy button and a QR code to scan with a phone. The QR code is drawn in the card itself, so the password never leaves Home Assistant.
 
 **Clients:** all clients (tap for a list of connected devices, grouped by network), then the count per network, VPN clients and DHCP reservations. When an Omada access point is plugged into the router, its clients are listed under it with their network and band, and each one can be told to reconnect.
 
@@ -65,6 +65,7 @@ section: overview                             # optional: overview | wifi | clie
 
 - The [TP-Link Router](https://github.com/AlexandrErohin/home-assistant-tplink-router) integration.
 - Optional: Home Assistant's **UPnP/IGD** integration for the internet status, speed and traffic.
+- Optional: the integration's **Wi-Fi password sensors** (option "Read Wi-Fi network names and passwords"), for the Passwords row.
 - Optional: the [TP-Link Omada Open API](https://github.com/bullitt186/ha-omada-open-api) integration, to see which clients are on an Omada access point.
 
 ## Licence
