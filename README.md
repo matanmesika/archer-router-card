@@ -3,7 +3,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=matanmesika&repository=archer-router-card&category=plugin)
 [![Release](https://img.shields.io/github/v/release/matanmesika/archer-router-card)](https://github.com/matanmesika/archer-router-card/releases/latest)
 
-A Home Assistant dashboard card for a **TP-Link router** (the routers supported by the [TP-Link Router](https://github.com/AlexandrErohin/home-assistant-tplink-router) integration). It shows CPU and memory rings, the internet line, the Wi-Fi networks with their switches, who is connected, the ports, and a Restart button.
+A Home Assistant dashboard card for a **TP-Link router** (the routers supported by the [TP-Link Router](https://github.com/AlexandrErohin/home-assistant-tplink-router) integration). It shows CPU and RAM rings, the internet line, the Wi-Fi networks with their switches, who is connected, the ports, and a Restart button.
 
 Everything is found automatically: add the card and pick your router (or let it find the only one).
 
@@ -17,7 +17,7 @@ Everything is found automatically: add the card and pick your router (or let it 
 
 **Header:** the router's name, its firmware and uptime (tap either to open it), and an *Online* pill for the internet line. Tap the logo for the router's device page in Settings, and the picture for the router's admin page (set its address in the editor).
 
-**Rings:** CPU and memory, coloured by load with your theme's colours, with the number of clients and the current download speed under them.
+**Rings:** CPU and RAM, the same size side by side and coloured by load with your theme's colours, with the internet speed right now under them (↓ download under CPU, ↑ upload under RAM).
 
 **Overview:** internet status, how long it has been connected, the public address, the IPv6 address when the router has IPv6 on, the speed now and the data since the last restart.
 
