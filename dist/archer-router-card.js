@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.1.1';
+const CARD_VERSION = '1.1.2';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -92,11 +92,14 @@ const STYLE = `
   /* Pop-up: smaller than the card, on the theme's glass, with a Back button; the page keeps scrolling. */
   .pop { position: absolute; inset: 64px 12px 12px; z-index: 3; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: var(--rp-bw) solid var(--rp-line); border-radius: var(--rp-r); background: var(--card-popup-background, color-mix(in srgb, var(--ha-card-background, var(--card-background-color, #1c1c1c)) 90%, transparent)); -webkit-backdrop-filter: var(--card-popup-backdrop-filter, blur(10px)); backdrop-filter: var(--card-popup-backdrop-filter, blur(10px)); box-shadow: 0 14px 40px rgba(0,0,0,.45); }
   .pop[hidden] { display: none; }
-  /* The pop-up opens in the middle of the card, like on the Raspberry Pi card, only as tall as what it shows
-     (a long list scrolls inside it), and grows smoothly when what it shows grows. */
-  :host .pop { top: 50%; bottom: auto; max-height: calc(100% - 24px); transform: translateY(-50%); animation: net-pop-in .22s ease-out; interpolate-size: allow-keywords; transition: height .25s ease, max-height .25s ease; }
-  @keyframes net-pop-in { from { opacity: 0; transform: translateY(-50%) scale(.96); } to { opacity: 1; transform: translateY(-50%) scale(1); } }
+  /* Every pop-up sits in the middle of the card, each at its own size, and keeps one size while it is open. A pop-up that always shows the same things is just big
+     enough to show them without scrolling; a list (Connected devices) has one fixed size and scrolls inside only when
+     it is longer. Never bigger than the card. */
+  :host .pop { top: 50%; bottom: auto; max-height: calc(100% - 24px); box-sizing: border-box; transform: translateY(-50%); animation: net-pop-in .22s ease-out; }
+  @keyframes net-pop-in { from { opacity: 0; } to { opacity: 1; } } /* a fade only: nothing grows or moves after it appears */
   :host .pop-list { flex: 0 1 auto; }
+  :host .pop[data-pop="clients"] { height: min(calc(100% - 24px), 380px); }
+  :host .pop[data-pop="clients"] .pop-list { flex: 1 1 auto; }
   .pop-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .pop-head b { font-size: 15px; }
   .pop-head small { margin-inline-start: auto; color: var(--rp-muted); font-size: 12px; white-space: nowrap; }
@@ -1061,12 +1064,13 @@ console.info(`%c ${PROFILE.cardName.toUpperCase()} %c v${CARD_VERSION} `, `color
   const LABEL = new WeakMap();
   const isLabel = (el) => {
     let v = LABEL.get(el);
-    if (v === undefined) { v = getComputedStyle(el).textOverflow === 'ellipsis'; LABEL.set(el, v); }
+    if (v === undefined) { const t = getComputedStyle(el).textOverflow; v = t === 'ellipsis'; if (t) LABEL.set(el, v); } // not kept while the card is off the page (no style yet)
     return v;
   };
   // s: { sizes, bases, outliers } per card. Only groups that are new or have a label cut are measured again,
   // so a redraw that changes a few values costs one layout, not a few per group.
   const fit = (root, s) => {
+    if (!root.host?.isConnected) return; // a late frame after the card left the page measures nothing
     const groups = new Map();
     for (const el of root.querySelectorAll('*')) {
       if (el.style.fontSize && el.dataset.fit === undefined) continue;
@@ -1172,6 +1176,15 @@ console.info(`%c ${PROFILE.cardName.toUpperCase()} %c v${CARD_VERSION} `, `color
     if (!root.__deviceLink) { root.__deviceLink = true; root.addEventListener('click', (ev) => openDevice(card, ev)); }
     return true;
   };
+  // The browser reads a card's connectedCallback once, when the card is defined, so the wrap below does not reach
+  // cards on the dashboard; the first hass does. Home Assistant hands it over before the card is on the page, so
+  // the card is looked at again every frame until it is (at most ~2 s): the labels are fitted before the first draw.
+  const whenOn = (card, n = 0) => {
+    if (card.__shared || card.__sharedWait && n === 0) return;
+    card.__sharedWait = true;
+    if ((card.isConnected && setup(card)) || n > 120 || typeof requestAnimationFrame !== 'function') { card.__sharedWait = false; return; }
+    requestAnimationFrame(() => { card.__sharedWait = false; whenOn(card, n + 1); });
+  };
   const patch = (C) => {
     if (!C || C.prototype.__sharedLook) return;
     C.prototype.__sharedLook = true;
@@ -1193,7 +1206,7 @@ console.info(`%c ${PROFILE.cardName.toUpperCase()} %c v${CARD_VERSION} `, `color
     if (hassDesc?.set) {
       Object.defineProperty(C.prototype, 'hass', {
         ...hassDesc,
-        set(value) { hassDesc.set.call(this, value); if (!this.__shared && this.isConnected) setup(this); },
+        set(value) { hassDesc.set.call(this, value); if (!this.__shared) whenOn(this); },
       });
     }
   };
