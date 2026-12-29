@@ -1,6 +1,6 @@
 // archer-router-card.js — a Home Assistant card for a TP-Link router (TP-Link Router integration, plus UPnP for the internet line).
 (() => {
-const CARD_VERSION = '1.1.2';
+const CARD_VERSION = '1.2.0';
 const STYLE = `
   /* Colours, surfaces, borders, corners and font come from the HA theme; the fallbacks only apply when the theme has none.
      The accent can be set from the theme with --netcard-accent. */
@@ -173,6 +173,60 @@ const STYLE = `
   :host .tile.danger .v, :host .tile.danger ha-icon { color: var(--rp-danger); }
   :host .act b { font-size: 13px; font-weight: 600; }
   :host .act small { font-size: 12px; }
+  /* Schedules (as on the boiler and AC cards): a list of schedules, and a form with a 24-hour time wheel and day buttons. */
+  /* Schedules pop-up (System → Schedules): one fixed size like the other list pop-ups; it scrolls inside only when needed. */
+  :host .pop[data-pop="schedule"] { height: min(calc(100% - 24px), 420px); }
+  :host .pop[data-pop="schedule"] .pop-list { flex: 1 1 auto; }
+  .sch-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+  .sch-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; min-width: 0; padding: 7px 10px; border: var(--rp-bw) solid var(--rp-line); border-radius: var(--rp-r); }
+  .sch-row > ha-icon { color: var(--rp-accent); --mdc-icon-size: 20px; }
+  .sch-row.off > ha-icon { color: var(--rp-muted); }
+  .sch-row > div { display: flex; flex-direction: column; min-width: 0; }
+  .sch-row strong { font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .sch-row small { font-size: 12px; color: var(--rp-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sch-ib { width: 34px; height: 34px; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--rp-muted); background: transparent; cursor: pointer; }
+  .sch-ib ha-icon { --mdc-icon-size: 18px; }
+  .sch-ib.confirm { color: var(--rp-danger); background: color-mix(in srgb, var(--rp-danger) 14%, transparent); }
+  .sch-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; text-align: center; }
+  .sch-empty .illus { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 22px; color: var(--rp-accent); background: color-mix(in srgb, var(--rp-accent) 16%, transparent); }
+  .sch-empty .illus ha-icon { --mdc-icon-size: 40px; }
+  .sch-empty b { font-size: 15px; }
+  .sch-muted { font-size: 12px; color: var(--rp-muted); }
+  .sch-btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .sch-primary, .sch-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 16px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .sch-primary { border: 0; background: var(--rp-accent); color: var(--text-primary-color, #fff); }
+  .sch-secondary { border: var(--rp-bw) solid var(--rp-line); background: transparent; color: var(--rp-text); }
+  .sch-secondary.danger { color: var(--rp-danger); }
+  .sch-secondary.danger.confirm { border-color: var(--rp-danger); background: color-mix(in srgb, var(--rp-danger) 14%, transparent); }
+  .sch-primary ha-icon, .sch-secondary ha-icon { --mdc-icon-size: 18px; }
+  .sch-primary:disabled, .sch-secondary:disabled { opacity: .55; cursor: default; }
+  .sch-form { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+  .sch-form h4 { margin: 0; text-align: center; font-size: 15px; font-weight: 600; }
+  .sch-lbl { font-size: 12px; font-weight: 600; color: var(--rp-muted); }
+  .sch-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sch-choice button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 8px 10px; border: var(--rp-bw) solid var(--rp-line); border-radius: var(--rp-r); background: transparent; color: var(--rp-text); font: inherit; font-size: 13px; cursor: pointer; }
+  .sch-choice button ha-icon { color: var(--rp-accent); --mdc-icon-size: 18px; }
+  .sch-choice button.on, .sch-days button.on { background: var(--pick-bg); color: var(--pick-fg); box-shadow: var(--pick-ring); font-weight: 600; }
+  .sch-choice button:disabled { opacity: .45; cursor: default; }
+  .sch-time { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .time-field { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 8px; box-sizing: border-box; border: var(--rp-bw) solid var(--rp-line); border-radius: var(--rp-r); background: var(--rp-fill); color: var(--rp-text); font: inherit; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .time-field.active { border-color: var(--rp-accent); box-shadow: 0 0 0 1px var(--rp-accent) inset; }
+  .time-field ha-icon { --mdc-icon-size: 18px; color: var(--rp-muted); }
+  .sch-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .sch-days button { min-width: 0; padding: 7px 0; border: var(--rp-bw) solid var(--rp-line); border-radius: 999px; background: transparent; color: var(--rp-text); font: inherit; font-size: 12px; cursor: pointer; }
+  /* The wheel opens inside the form (the pop-up scrolls), not over it, so the pop-up's edge never cuts it. */
+  .wheel-pop { position: relative; justify-self: center; z-index: 1; width: 230px; max-width: 100%; box-sizing: border-box; padding: 6px; border: var(--rp-bw) solid var(--rp-line); border-radius: 18px; background: var(--card-popup-background, color-mix(in srgb, var(--primary-background-color, #111) 94%, transparent)); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
+  .time-wheel { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .wheel-band { position: absolute; left: 4px; right: 4px; top: 72px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--rp-text) 12%, transparent); pointer-events: none; }
+  .wheel-col { position: relative; height: 180px; width: 44px; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+  .wheel-col::-webkit-scrollbar { display: none; }
+  .wheel-pad { height: 72px; }
+  .wheel-item { height: 36px; line-height: 36px; text-align: center; scroll-snap-align: center; color: var(--rp-text); font-size: 20px; font-variant-numeric: tabular-nums; opacity: .45; cursor: pointer; user-select: none; }
+  .wheel-item.on { opacity: 1; font-weight: 700; }
+  .wheel-unit { font-size: 12px; color: var(--rp-muted); margin-inline-end: 6px; }
+  .wheel-actions { display: flex; justify-content: flex-end; padding: 4px 4px 0; }
+  .wheel-done { border: 0; border-radius: 999px; padding: 5px 14px; background: var(--rp-accent); color: var(--text-primary-color, #fff); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+
 `;
 /* ---------- Archer Router Card: a TP-Link router through the TP-Link Router integration (+ UPnP for the internet line) ---------- */
 // An entity is found by the end of its unique id ("<entry>_tplink_router_<key>"). Newer versions of the integration
@@ -228,7 +282,7 @@ const PROFILE = {
     wan: upnp('wan_status', 'binary_sensor'), down: upnp('download_speed'), up: upnp('upload_speed'),
     rx: upnp('data_received'), tx: upnp('data_sent'), uptime: upnp('uptime'),
   },
-  labels: { device_id: 'Router', url: 'Admin page address (opened from the photo), e.g. http://192.168.0.1', name: 'Name (default: the router model)', section: 'Section shown first' },
+  labels: { device_id: 'Router', url: 'Admin page address (opened from the photo), e.g. http://192.168.0.1', name: 'Name (default: the router model)', section: 'Section shown first', schedule_tag: `Schedule tag (default: ${'router'})` },
   title: (card, dev) => dev?.name_by_user || (dev?.model ? `${dev.manufacturer ?? 'TP-Link'} ${dev.model}`.replace(/^TP-Link\s+TP-Link/, 'TP-Link') : 'TP-Link Router'),
   /** The line under the name, in parts: [text, entity it opens]. */
   sub: (card, dev) => {
@@ -249,6 +303,9 @@ const PROFILE = {
     return { cpu: card._n('cpu'), cpuSub: d !== undefined ? `↓ ${mbitText(d)}` : '', ram: card._n('ram'), ramSub: u !== undefined ? `↑ ${mbitText(u)}` : '' };
   },
   // Same four sections, in the same order, as the access point card: Overview · Wi-Fi · Clients · System.
+  // Schedules (System → Schedules): the Scheduler tag (the card editor can change it) and how the device is named in it.
+  scheduleTag: 'router', scheduleWhat: 'router',
+  scheduleNoUpdate: "This router's integration has no firmware update entity yet, so only Restart can be scheduled for now.",
   sections: [
     { id: 'overview', label: 'Overview', icon: 'mdi:view-dashboard-outline', tiles: (c) => {
       const on = internetOn(c), known = on !== undefined, wu = c._n('wan_uptime');
@@ -310,6 +367,8 @@ const PROFILE = {
         sw('fetching', 'mdi:sync', 'Data updates'),
         { group: 'Actions' },
         { icon: 'mdi:restart', act: { role: 'reboot', label: 'Restart router', sub: 'Everything on the network drops for a minute or two', confirm: true, doneText: 'Restarting…' }, wide: true },
+        // Restart or firmware update at set times (Scheduler integration): opens the Schedules pop-up.
+        c._schedTile(),
         // The version comes last on all three cards (the access point's System tab and the Raspberry Pi's System tab end with it too).
         { group: 'Software' },
         (() => {
@@ -331,6 +390,70 @@ const PROFILE = {
 /** Each network card's height on this page, so the router and the access point cards line up. */
 const NET_SIZES = (window.__netcardSizes ??= new Map());
 const esc = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/* ---------- Schedules (Scheduler integration), as on the boiler and AC cards ---------- */
+const SCH_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const SCH_DAY_LABEL = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const SCH_ACTIONS = { restart: { label: 'Restart', icon: 'mdi:restart' }, update: { label: 'Firmware update', icon: 'mdi:package-up' } };
+const SCH_WHEEL_ITEM = 36;
+const schPad = (n) => String(n).padStart(2, '0');
+const schHhmm = (value) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+  return m ? [Math.min(23, Number(m[1])), Math.min(59, Number(m[2]))] : [0, 0];
+};
+/** Always a 24-hour time (no AM/PM). */
+const schTime = (value) => { const [h, m] = schHhmm(value); return `${schPad(h)}:${schPad(m)}`; };
+const schValid = (time) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+const schWheelColumn = (part, values, selected) => `<div class="wheel-col" data-part="${part}" role="listbox" aria-label="${part}" tabindex="0"><div class="wheel-pad"></div>${values.map((v, i) => `<div class="wheel-item${i === selected ? ' on' : ''}" role="option" aria-selected="${i === selected}" data-wheel-value="${v}">${v}</div>`).join('')}<div class="wheel-pad"></div></div>`;
+const schWheel = (value) => {
+  const [h, m] = schHhmm(value);
+  return `<div class="wheel-pop" role="dialog" aria-label="Time"><div class="time-wheel" dir="ltr"><div class="wheel-band"></div>${schWheelColumn('hour', Array.from({ length: 24 }, (_, i) => schPad(i)), h)}<span class="wheel-unit">hours</span>${schWheelColumn('minute', Array.from({ length: 60 }, (_, i) => schPad(i)), m)}<span class="wheel-unit">min</span></div><div class="wheel-actions"><button type="button" class="wheel-done" data-sch="wheel-done">Done</button></div></div>`;
+};
+/** The value under the band of a wheel column; marks it as selected. */
+const schWheelValue = (col) => {
+  const items = [...col.querySelectorAll('.wheel-item')];
+  const i = Math.max(0, Math.min(items.length - 1, Math.round(col.scrollTop / SCH_WHEEL_ITEM)));
+  items.forEach((el, j) => { el.classList.toggle('on', j === i); el.setAttribute('aria-selected', String(j === i)); });
+  return items[i]?.dataset.wheelValue;
+};
+/** The next date a wall-clock time comes round, in Home Assistant's time zone (for a schedule that runs once). */
+const schNextDate = (start, now = new Date(), timeZone) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value]));
+  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)));
+  if (start <= `${parts.hour}:${parts.minute}`) date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+};
+/** What a schedule does, from its first action. */
+const schActionOf = (item) => (item?.timeslots?.[0]?.actions?.[0]?.service === 'update.install' ? 'update' : 'restart');
+const schTargetOf = (item) => { const a = item?.timeslots?.[0]?.actions?.[0]; return a?.service_data?.entity_id ?? a?.entity_id; };
+/**
+ * The Scheduler payload. Restart presses the device's restart button; Firmware update installs the waiting update
+ * (a condition on the update entity, so on a night with nothing to install it does nothing and logs no error).
+ * No days selected runs once, at the next time it comes round.
+ */
+const schPayload = (edit, ids, base, tag, now = new Date(), timeZone) => {
+  if (!schValid(edit.start)) return undefined;
+  const target = edit.action === 'update' ? ids.update : ids.restart;
+  if (!target) return undefined;
+  const days = SCH_DAYS.filter((d) => edit.days.has(d));
+  const once = days.length === 0;
+  const slot = { start: `${edit.start}:00`, actions: [edit.action === 'update'
+    ? { service: 'update.install', service_data: { entity_id: target } }
+    : { service: 'button.press', service_data: { entity_id: target } }] };
+  if (edit.action === 'update') Object.assign(slot, { conditions: [{ entity_id: target, value: 'on', match_type: 'is' }], condition_type: 'and', track_conditions: false });
+  const repeatDate = edit.item?.repeat_type !== 'single' ? edit.item?.start_date ?? null : null;
+  return {
+    weekdays: once || days.length === 7 ? ['daily'] : days,
+    timeslots: [slot],
+    repeat_type: once ? 'single' : 'repeat',
+    start_date: once ? schNextDate(edit.start, now, timeZone) : repeatDate,
+    end_date: once ? null : (edit.item?.end_date ?? null),
+    tags: [...new Set([...(edit.item?.tags ?? []), tag])],
+    name: `${base} - ${SCH_ACTIONS[edit.action].label}`,
+  };
+};
 
 /* ---------- Wi-Fi QR code (byte mode, error correction M, versions 1–10; no library) ----------
    Follows ISO/IEC 18004: Reed–Solomon over GF(256) (poly 0x11D), the eight masks scored by the four penalty rules. */
@@ -603,7 +726,8 @@ class NetCard extends HTMLElement {
     const now = Date.now();
     if (this._map && (!this._watch || now - this._watchAt > 60000 || this._watchSection !== this._section)) {
       const clients = this._section === 'clients' ? Object.keys(hass.states).filter((id) => id.startsWith('device_tracker.')) : [];
-      this._watch = [...new Set([...Object.values(this._map), ...clients])];
+      const sched = this._pop === 'schedule' ? (this._schedules ?? []).map((s) => s.entity_id).filter(Boolean) : [];
+      this._watch = [...new Set([...Object.values(this._map), ...clients, ...sched])];
       this._watchAt = now; this._watchSection = this._section;
     }
     const prev = this._prevStates;
@@ -683,7 +807,7 @@ class NetCard extends HTMLElement {
     rows.addEventListener('scroll', () => rows.classList.toggle('end', rows.scrollTop + rows.clientHeight >= rows.scrollHeight - 4), { passive: true });
     rows.addEventListener('click', (ev) => {
       const pop = ev.target.closest('[data-pop]');
-      if (pop) { this._pop = pop.dataset.pop; return this._renderPop(); }
+      if (pop) { this._pop = pop.dataset.pop; this._watch = undefined; if (this._pop === 'schedule') { this._schedEdit = undefined; this._schedLoad(); } return this._renderPop(); }
       const tg = ev.target.closest('[data-toggle]');
       if (tg) return this._toggle(tg.dataset.toggle);
       const act = ev.target.closest('.act');
@@ -699,7 +823,8 @@ class NetCard extends HTMLElement {
       if (box && !box.hidden && !ev.composedPath().includes(box)) { ev.stopPropagation(); ev.preventDefault(); this._pop = null; this._renderPop(); }
     }, true);
     root.querySelector('.pop').addEventListener('click', (ev) => {
-      if (ev.target.closest('[data-back]')) { this._pop = null; return this._renderPop(); }
+      if (ev.target.closest('[data-back]')) { this._pop = null; this._schedEdit = undefined; return this._renderPop(); }
+      if (this._pop === 'schedule') return this._schedClick(ev);
       // Copy: the password to the clipboard (the textarea way where the clipboard API is missing).
       const copy = ev.target.closest('[data-copy]')?.dataset.copy;
       if (copy !== undefined) {
@@ -951,6 +1076,214 @@ class NetCard extends HTMLElement {
     this._renderPop();
   }
 
+
+  /* ---------- Schedules (System → Schedules pop-up) ---------- */
+
+  /** The Scheduler tag of this card's schedules, the device's restart button and firmware update entity, and the name. */
+  _schedTag() { return String(this._config.schedule_tag ?? '').trim() || PROFILE.scheduleTag; }
+  _schedIds() { return { restart: this._map?.reboot, update: this._fwEntity() }; }
+  _schedBase() { return this._config.name ?? PROFILE.title(this, this._dev); }
+
+  /** The System tile that opens the Schedules pop-up; its value says how many schedules are on. */
+  _schedTile() {
+    const ids = this._schedIds();
+    if (!ids.restart && !ids.update) return null;
+    if (this._schedules === undefined && !this._schedLoading && this._dev) this._schedLoad();
+    const list = this._schedules ?? [], on = list.filter((s) => this._hass.states[s.entity_id]?.state !== 'off');
+    const v = this._schedMissing ? 'Needs the Scheduler integration' : this._schedules === undefined ? '…'
+      : !list.length ? `None · ${ids.update ? 'restart or update' : 'restart'} at set times`
+      : `${on.length} of ${list.length} on${on.length ? ` · ${on.map((s) => `${SCH_ACTIONS[schActionOf(s)].label} ${schTime(s.timeslots[0].start)}`).slice(0, 2).join(', ')}` : ''}`;
+    return { icon: 'mdi:calendar-clock', k: 'Schedules', v, wide: true, pop: { id: 'schedule', title: 'Schedules', schedule: true, rows: [] } };
+  }
+
+  /** Loads this device's schedules: the card's tag, and an action on this device's restart button or update entity. */
+  async _schedLoad() {
+    if (!this._hass?.callWS || this._schedLoading) return;
+    this._schedLoading = true;
+    try {
+      const items = await this._hass.callWS({ type: 'scheduler' });
+      const ids = this._schedIds(), mine = [ids.restart, ids.update].filter(Boolean);
+      this._schedules = items.filter((item) => (item.tags ?? []).includes(this._schedTag()) && mine.includes(schTargetOf(item)));
+      this._schedMissing = false;
+    } catch (e) {
+      this._schedules = [];
+      this._schedMissing = true;
+    }
+    this._schedLoading = false;
+    this._watch = undefined;
+    this._render();
+  }
+
+  /** The pop-up's content: the list, or the form while a schedule is being added or edited. */
+  _schedPage(force) {
+    const box = this._pop === 'schedule' ? this._root?.querySelector('.pop .pop-list') : null;
+    if (!box) return;
+    let html;
+    if (this._schedEdit) {
+      if (!force && box.querySelector('.sch-form')) return;
+      html = this._schedFormHtml();
+    } else if (this._schedules === undefined) {
+      html = `<div class="sch-page"><div class="tile"><ha-icon icon="mdi:timer-sand"></ha-icon><div><span class="k">Schedules</span><span class="v">Loading…</span></div></div></div>`;
+    } else if (this._schedMissing) {
+      html = `<div class="sch-page"><div class="tile"><ha-icon icon="mdi:calendar-alert"></ha-icon><div><span class="k">Schedules</span><span class="v">The Scheduler integration is needed for schedules.</span></div></div></div>`;
+    } else {
+      const ids = this._schedIds();
+      const list = [...this._schedules].sort((a, b) => String(a.timeslots[0].start).localeCompare(String(b.timeslots[0].start))).map((item) => {
+        const slot = item.timeslots[0], act = SCH_ACTIONS[schActionOf(item)];
+        const days = item.repeat_type === 'single' ? `Once${item.start_date ? ` · ${item.start_date}` : ''}` : item.weekdays.includes('daily') ? 'Every day' : item.weekdays.map((d) => SCH_DAY_LABEL[d] ?? d).join(', ');
+        const on = this._hass.states[item.entity_id]?.state !== 'off', del = this._schedConfirm === item.schedule_id;
+        return `<div class="sch-row ${on ? '' : 'off'}" data-id="${esc(item.schedule_id)}"><ha-icon icon="${act.icon}"></ha-icon><div><strong>${esc(schTime(slot.start))}</strong><small>${esc(act.label)} · ${esc(days)}</small></div>
+          <button type="button" class="sch-ib" data-sch="edit" aria-label="Edit" title="Edit"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
+          <button type="button" class="sch-ib ${del ? 'confirm' : ''}" data-sch="del" aria-label="${del ? 'Tap again to delete' : 'Delete'}" title="${del ? 'Tap again to delete' : 'Delete'}"><ha-icon icon="${del ? 'mdi:delete-alert' : 'mdi:delete-outline'}"></ha-icon></button>
+          <button type="button" class="toggle" data-sch="toggle" aria-pressed="${on}" aria-label="On/off" ${this._schedBusy ? 'disabled' : ''}></button></div>`;
+      }).join('');
+      html = list
+        ? `<div class="sch-page">${list}<div class="sch-btns"><button type="button" class="sch-primary" data-sch="add"><ha-icon icon="mdi:calendar-plus"></ha-icon>Add Schedule</button></div></div>`
+        : `<div class="sch-page"><div class="sch-empty"><div class="illus"><ha-icon icon="mdi:calendar-clock"></ha-icon></div><b>No schedules yet</b><span class="sch-muted">${ids.update ? `Restart the ${PROFILE.scheduleWhat} or install its firmware update at set times.` : `Restart the ${PROFILE.scheduleWhat} at set times.`}</span><button type="button" class="sch-primary" data-sch="add"><ha-icon icon="mdi:calendar-plus"></ha-icon>Add your first Schedule</button></div></div>`;
+    }
+    if (this._schedMsg) html = `<div class="tile danger"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div><span class="k">Couldn't do that</span><span class="v">${esc(this._schedMsg)}</span></div></div>` + html;
+    if (!force && box.dataset.sch === html) return;
+    box.dataset.sch = html;
+    box.innerHTML = html;
+    if (this._schedEdit?.wheel) {
+      box.querySelectorAll('.wheel-col').forEach((col) => {
+        const on = [...col.querySelectorAll('.wheel-item')].findIndex((el) => el.classList.contains('on'));
+        if (on >= 0) col.scrollTop = on * SCH_WHEEL_ITEM;
+        let timer;
+        col.addEventListener('scroll', () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => { if (col.isConnected) this._schedWheelRead(); }, 90);
+        }, { passive: true });
+      });
+      // The open wheel comes into view inside the pop-up.
+      const below = box.querySelector('.wheel-pop').getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      if (below > 0) box.scrollTop += below + 8;
+    }
+  }
+
+  _schedFormHtml() {
+    const e = this._schedEdit, ids = this._schedIds();
+    const choice = (key) => {
+      const a = SCH_ACTIONS[key], ok = !!(key === 'update' ? ids.update : ids.restart);
+      return `<button type="button" class="${e.action === key ? 'on' : ''}" data-sch="action" data-action="${key}" aria-pressed="${e.action === key}" ${ok ? '' : 'disabled'}><ha-icon icon="${a.icon}"></ha-icon>${a.label}</button>`;
+    };
+    const note = e.action === 'update'
+      ? 'Runs only when an update is waiting; the device restarts while it installs.'
+      : `The ${PROFILE.scheduleWhat} restarts; its network drops for a minute or two.`;
+    return `<div class="sch-page"><div class="sch-form">
+      <h4>${e.item ? 'Edit Schedule' : 'New Schedule'}</h4>
+      <span class="sch-lbl">Action</span>
+      <div class="sch-choice">${choice('restart')}${choice('update')}</div>
+      <span class="sch-muted">${esc(ids.update ? note : `${note} ${PROFILE.scheduleNoUpdate}`)}</span>
+      <div class="sch-time"><span class="sch-lbl">Time</span><button type="button" class="time-field ${e.wheel ? 'active' : ''}" dir="ltr" data-sch="time" aria-expanded="${!!e.wheel}"><span class="time-text">${esc(schTime(e.start))}</span><ha-icon icon="mdi:clock-outline"></ha-icon></button>${e.wheel ? schWheel(e.start) : ''}</div>
+      <span class="sch-lbl">Days</span>
+      <div class="sch-days">${SCH_DAYS.map((d) => `<button type="button" data-sch="day" data-day="${d}" class="${e.days.has(d) ? 'on' : ''}" aria-pressed="${e.days.has(d)}">${SCH_DAY_LABEL[d]}</button>`).join('')}</div>
+      <span class="sch-muted">No days selected runs once, at the next ${esc(schTime(e.start))}.</span>
+      <div class="sch-btns"><button type="button" class="sch-secondary" data-sch="cancel">Cancel</button><button type="button" class="sch-primary" data-sch="save" ${this._schedBusy ? 'disabled' : ''}><ha-icon icon="mdi:content-save-outline"></ha-icon>Save</button></div>
+      ${e.item ? `<div class="sch-btns"><button type="button" class="sch-secondary danger ${e.confirmDelete ? 'confirm' : ''}" data-sch="delete" ${this._schedBusy ? 'disabled' : ''}>${e.confirmDelete ? 'Tap again to delete' : 'Delete Schedule'}</button></div>` : ''}
+    </div></div>`;
+  }
+
+  /** The hour and minute under the wheel's band. */
+  _schedWheelRead() {
+    const e = this._schedEdit, box = this._root?.querySelector('.pop .pop-list');
+    if (!e || !box) return;
+    let [h, m] = schHhmm(e.start);
+    box.querySelectorAll('.wheel-col').forEach((col) => {
+      const v = schWheelValue(col);
+      if (v == null) return;
+      if (col.dataset.part === 'hour') h = Number(v); else m = Number(v);
+    });
+    e.start = `${schPad(h)}:${schPad(m)}`;
+    const text = box.querySelector('.time-field .time-text');
+    if (text) text.textContent = e.start;
+  }
+
+  async _schedClick(ev) {
+    const e = this._schedEdit;
+    const el = ev.target.closest('[data-sch]');
+    // A tap outside the open wheel only closes it, like a native picker.
+    if (e?.wheel && !ev.target.closest('.wheel-pop, [data-sch="time"]')) { this._schedWheelRead(); e.wheel = false; return this._schedPage(true); }
+    if (!el) return;
+    const what = el.dataset.sch;
+    const ids = this._schedIds();
+    this._schedMsg = undefined;
+    if (what === 'add') {
+      this._schedConfirm = undefined;
+      this._schedEdit = { action: ids.restart ? 'restart' : 'update', start: '04:00', days: new Set(), wheel: false };
+      return this._schedPage(true);
+    }
+    if (what === 'edit' || what === 'del' || what === 'toggle') {
+      const item = this._schedules?.find((s) => s.schedule_id === el.closest('.sch-row')?.dataset.id);
+      if (!item) return;
+      if (what === 'edit') {
+        this._schedConfirm = undefined;
+        const days = item.repeat_type === 'single' ? new Set() : item.weekdays.includes('daily') ? new Set(SCH_DAYS) : new Set(item.weekdays.filter((d) => SCH_DAYS.includes(d)));
+        this._schedEdit = { item, action: schActionOf(item), start: schTime(item.timeslots[0].start), days, wheel: false };
+        return this._schedPage(true);
+      }
+      if (what === 'toggle') {
+        const on = this._hass.states[item.entity_id]?.state !== 'off';
+        try { await this._hass.callService('switch', on ? 'turn_off' : 'turn_on', { entity_id: item.entity_id }); } catch (err) { this._schedMsg = `${err?.message ?? err}`; }
+        return this._schedPage(true);
+      }
+      // Delete from the list: the first tap asks, a second tap within 4 s deletes.
+      if (this._schedConfirm !== item.schedule_id) {
+        this._schedConfirm = item.schedule_id; clearTimeout(this._schedConfirmTimer);
+        this._schedConfirmTimer = setTimeout(() => { this._schedConfirm = undefined; this._schedPage(true); }, 4000);
+        return this._schedPage(true);
+      }
+      this._schedConfirm = undefined;
+      return this._schedRun(() => this._hass.callApi('POST', 'scheduler/remove', { schedule_id: item.schedule_id }));
+    }
+    if (!e) return;
+    if (what === 'action' && !el.disabled) { e.action = el.dataset.action; return this._schedPage(true); }
+    if (what === 'time') { if (e.wheel) this._schedWheelRead(); e.wheel = !e.wheel; return this._schedPage(true); }
+    if (what === 'wheel-done') { this._schedWheelRead(); e.wheel = false; return this._schedPage(true); }
+    if (what === 'day') {
+      const d = el.dataset.day;
+      if (e.days.has(d)) e.days.delete(d); else e.days.add(d);
+      return this._schedPage(true);
+    }
+    if (what === 'cancel') { this._schedEdit = undefined; return this._schedPage(true); }
+    if (what === 'delete' && e.item) {
+      if (!e.confirmDelete) {
+        e.confirmDelete = true; clearTimeout(this._schedConfirmTimer);
+        this._schedConfirmTimer = setTimeout(() => { if (this._schedEdit === e) { e.confirmDelete = false; this._schedPage(true); } }, 4000);
+        return this._schedPage(true);
+      }
+      return this._schedRun(() => this._hass.callApi('POST', 'scheduler/remove', { schedule_id: e.item.schedule_id }), true);
+    }
+    if (what === 'save') {
+      if (e.wheel) { this._schedWheelRead(); e.wheel = false; }
+      const payload = schPayload(e, ids, this._schedBase(), this._schedTag(), new Date(), this._hass.config?.time_zone);
+      if (!payload) { this._schedMsg = 'Pick an action this device has and a valid time.'; return this._schedPage(true); }
+      if (!e.item) return this._schedRun(() => this._hass.callApi('POST', 'scheduler/add', payload), true);
+      // The Scheduler drops a schedule whose name changes in an edit (it removes the switch and doesn't make it again),
+      // so an edit keeps the name; a new action (its name says the action) is a new schedule: added first, then the
+      // old one removed, so nothing is lost if the add fails.
+      if (schActionOf(e.item) !== e.action) {
+        return this._schedRun(async () => {
+          await this._hass.callApi('POST', 'scheduler/add', payload);
+          await this._hass.callApi('POST', 'scheduler/remove', { schedule_id: e.item.schedule_id });
+        }, true);
+      }
+      return this._schedRun(() => this._hass.callApi('POST', 'scheduler/edit', { ...payload, name: e.item.name ?? payload.name, schedule_id: e.item.schedule_id }), true);
+    }
+  }
+
+  /** Runs one Scheduler call, then reloads the list (and closes the form when asked). */
+  async _schedRun(call, closeForm) {
+    if (this._schedBusy) return;
+    this._schedBusy = true; this._schedPage(true);
+    let ok = true;
+    try { await call(); } catch (err) { ok = false; this._schedMsg = `${err?.body?.message ?? err?.message ?? err}`; }
+    this._schedBusy = false;
+    if (ok && closeForm) this._schedEdit = undefined;
+    await this._schedLoad();
+    this._schedPage(true);
+  }
+
   /** The open pop-up (a tile with pop: {id, title, sub, rows}); its rows are tiles that open their entity. */
   _renderPop() {
     const box = this._root?.querySelector('.pop');
@@ -958,6 +1291,11 @@ class NetCard extends HTMLElement {
     const p = this._pop && this._pops?.[this._pop];
     box.hidden = !p;
     if (!p) { delete box.dataset.pop; return; }
+    if (p.schedule) {
+      const fresh = box.dataset.pop !== this._pop || !box.querySelector('.pop-list');
+      if (fresh) { box.dataset.pop = this._pop; box.innerHTML = `<div class="pop-head"><button type="button" class="back" data-back><ha-icon icon="mdi:arrow-left"></ha-icon><span>Back</span></button><b>${esc(p.title)}</b></div><div class="pop-list"></div>`; }
+      return this._schedPage(fresh);
+    }
     const rows = p.rows.map((r) => {
       if (r.group) return `<div class="grp">${esc(r.group)}</div>`;
       if (r.qr) return `<div class="qrbox">${qrSvg(r.qr)}${r.label ? `<small>${esc(r.label)}</small>` : ''}</div>`;
@@ -1010,6 +1348,7 @@ class NetCardEditor extends HTMLElement {
         { name: 'name', selector: { text: {} } },
         { name: 'section', selector: { select: { mode: 'dropdown', options: PROFILE.sections.map((s) => ({ value: s.id, label: s.label })) } } },
       ] },
+      { name: 'schedule_tag', selector: { text: {} } },
     ]);
   }
 }
